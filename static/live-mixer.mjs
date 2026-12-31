@@ -1,5 +1,6 @@
 import {automateCurve} from './volume-curve.mjs';
 import {BufferCache,bufferKey} from './buffer-cache.mjs';
+import {t,translateBackendMessage} from './i18n.mjs';
 // One playback clock, independent stems, and the same graph for listening/export.
 import {WavePreview} from './wave-preview.mjs';
 export const SECTION_COLOURS={intro:'#8fada4',verse:'#72b6a8',verseB:'#8abccc',build:'#c2ad77',chorus:'#b5a0e3',final:'#c1a6ef',bridge:'#789ba8',outro:'#83988c'};
@@ -97,7 +98,7 @@ export class LiveMixer extends EventTarget {
  get volume(){return this._volume;}set volume(n){this._volume=n;if(this.graph)smooth(this.graph.volume.gain,n,this.ctx);}
  get loop(){return this._loop;}set loop(n){this._loop=Boolean(n);for(const r of this.records.values())if(r.source)r.source.loop=this._loop;}
  ensureContext(){if(!this.ctx)this.ctx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});return this.ctx;}
- async decode(url){const response=await fetch(url);if(!response.ok)throw Error('Stopu nelze načíst.');return this.ensureContext().decodeAudioData(await response.arrayBuffer());}
+ async decode(url){const response=await fetch(url);if(!response.ok)throw Error(t('error.stemLoad'));return this.ensureContext().decodeAudioData(await response.arrayBuffer());}
  setProject(data,project,onProgress=()=>{}){
   this.pause();this.stopSources();if(this.graph)this.graph.disconnect();this.graph=null;this.records.clear();this.bufferCache=new BufferCache();this.plan=repairLegacyTail(data.plan,data.render);this.project=project;this.baked=Boolean(data.render.arrangement_gain_baked);this.levels={...(data.plan.settings.section_levels||{})};this.offset=0;
   const stats=data.render.master;this.gainDb=stats.linear_gain_db??Math.max(-6,Math.min(9,Number(stats.output_i||-14)-Number(stats.input_i||-14)));
@@ -112,7 +113,7 @@ export class LiveMixer extends EventTarget {
   }};
   this.ready=Promise.all([worker(),worker()]).then(()=>{if(epoch===this.loadEpoch)this.dispatchEvent(new Event('ready'));});return this.ready;
  }
- async trackURL(track){const response=await fetch('/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:this.project,role:track.id,instrument:track.instrument,tone:track.tone})});const job=await response.json();if(!response.ok)throw Error(job.error);let state=job;while(state.state==='running'){await new Promise(r=>setTimeout(r,35));const r=await fetch('/api/status?job='+job.id);state=await r.json();}if(state.state!=='done')throw Error(state.message||'Změna nástroje byla nahrazena novější.');return state.url;}
+ async trackURL(track){const response=await fetch('/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:this.project,role:track.id,instrument:track.instrument,tone:track.tone})});const job=await response.json();if(!response.ok)throw Error(translateBackendMessage(job.error));let state=job;while(state.state==='running'){await new Promise(r=>setTimeout(r,35));const r=await fetch('/api/status?job='+job.id);state=await r.json();}if(state.state!=='done')throw Error(translateBackendMessage(state.message)||t('error.instrumentSuperseded'));return state.url;}
  setMix(mix={},tones={}){const list=[];for(const [id,r]of this.records){Object.assign(r.track,mix[id]||{});r.track.tone={...r.track.tone,...tones[id]};list.push(r.track);}const solo=list.some(t=>t.solo);if(this.graph)for(const t of list){const ch=this.graph.channels.get(t.id);setChannel(ch,t,solo);automateCurve(ch.curveGain,t.curve,this.duration,this.currentTime,false);}}
  setLevels(levels){this.levels={...levels};if(this.graph){automateSections(this.graph.section,this.plan,this.levels,this.currentTime,this.baked,false);automateTail(this.graph.tail,this.plan,this.currentTime,false);for(const r of this.records.values())automateCurve(this.graph.channels.get(r.track.id).curveGain,r.track.curve,this.duration,this.currentTime,false);}}
  async replaceTrack(role,instrument,tone){const epoch=this.loadEpoch,r=this.records.get(role);if(!r)return;const version=(r.version||0)+1;r.version=version;const next={...r.track,instrument,tone:{...r.track.tone,...tone}};

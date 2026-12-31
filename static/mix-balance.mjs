@@ -12,9 +12,9 @@ export function gainLimit(instrument,role,notes=[]){
   if(gaps.length&&median(gaps)<=.25&&median(notes.map(n=>n[2]))>=76)limit=Math.min(limit,{lead:.5,arp:.25,counter:.28,chords:.5}[role]);
  }return limit;
 }
-export function downloadName(title,extension,seed,version=1){
+export function downloadName(title,extension,seed,version=1,fallback='New Track'){
  let name=String(title||'').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f]/g,'').trim().replace(/[. ]+$/g,'').slice(0,100);
- if(!name)name='Nová skladba';if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))name='_'+name;
+ if(!name)name=fallback||'New Track';if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))name='_'+name;
  const v=Math.trunc(Number(version)||1);
  return name+' ('+Math.trunc(seed)+')'+(v>1?' v'+v:'')+'.'+extension;
 }

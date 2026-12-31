@@ -18,7 +18,7 @@ ID=re.compile(r'^[a-f0-9]{32}$')
 SEEDS=SeedLibrary(ROOT/'saved-seeds.json')
 
 def export_filename(title,extension,seed,version=1):
-    clean=re.sub(r'[<>:"/\\|?*\x00-\x1f]','',unicodedata.normalize('NFC',str(title))).strip().rstrip('. ')[:100] or 'Nová skladba'
+    clean=re.sub(r'[<>:"/\\|?*\x00-\x1f]','',unicodedata.normalize('NFC',str(title))).strip().rstrip('. ')[:100] or 'New Track'
     if re.match(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)',clean,re.I):clean='_'+clean
     v=int(version or 1)
     suffix=f' v{v}' if v>1 else ''
@@ -35,7 +35,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
 class Cancelled(Exception):pass
 
 def project_dir(project):
-    if not isinstance(project,str) or not ID.fullmatch(project):raise ValueError('Neplatné ID projektu.')
+    if not isinstance(project,str) or not ID.fullmatch(project):raise ValueError('Invalid project ID.')
     return OUTPUTS/project
 
 def write_json(path,data):
@@ -72,10 +72,10 @@ def run_job(job_id,settings,project):
         credits+='See assets/ for complete original sound bank licenses. No source song audio is used in generated music.\n'
         (directory/'credits.txt').write_text(credits,encoding='utf-8')
         with STATE_LOCK:
-            job.update(state='done',progress=1,message='Hotovo',project=project)
+            job.update(state='done',progress=1,message='Done',project=project)
             if ACTIVE==job_id:ACTIVE=None
     except Cancelled:
-        with STATE_LOCK:job.update(state='cancelled',message='Generování bylo zrušeno.')
+        with STATE_LOCK:job.update(state='cancelled',message='Generation was cancelled.')
     except Exception as error:
         traceback.print_exc()
         with STATE_LOCK:job.update(state='error',message=str(error))
@@ -105,12 +105,12 @@ class Handler(BaseHTTPRequestHandler):
         origin=self.headers.get('Origin')
         return not origin or origin in [f'http://127.0.0.1:{self.server.server_port}',f'http://localhost:{self.server.server_port}']
     def file(self,path,mime=None,download=None):
-        if not path.is_file():self.json_response({'error':'Soubor neexistuje.'},404);return
+        if not path.is_file():self.json_response({'error':'File not found.'},404);return
         size=path.stat().st_size;start=0;end=size-1;status=200
         requested=self.headers.get('Range')
         if requested:
             match=re.fullmatch(r'bytes=(\d*)-(\d*)',requested)
-            if not match or not any(match.groups()):self.json_response({'error':'Neplatný rozsah.'},416);return
+            if not match or not any(match.groups()):self.json_response({'error':'Invalid byte range.'},416);return
             a,b=match.groups()
             if a:start=int(a);end=min(end,int(b)) if b else end
             else:start=max(0,size-int(b))
@@ -136,14 +136,14 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError,ConnectionResetError):pass
     def do_HEAD(self):self.do_GET()
     def do_GET(self):
-        if not self.allowed():self.json_response({'error':'Povolen je pouze místní přístup.'},403);return
+        if not self.allowed():self.json_response({'error':'Only local access is allowed.'},403);return
         url=urlparse(self.path);path=url.path;query=parse_qs(url.query)
         try:
             if path=='/api/catalogue':self.json_response(CATALOGUE)
             elif path=='/api/health':self.json_response({'ok':True,'version':'1.1','instruments':len(CATALOGUE['instruments']),'genres':len(CATALOGUE['genres'])})
             elif path=='/api/status':
                 with STATE_LOCK:job=JOBS.get(query.get('job',[''])[0])
-                self.json_response(job or {'error':'Úloha neexistuje.'},200 if job else 404)
+                self.json_response(job or {'error':'Job does not exist.'},200 if job else 404)
             elif path=='/api/state':
                 with STATE_LOCK:active=dict(JOBS[ACTIVE]) if ACTIVE else None
                 self.json_response(dict(active=active))
@@ -152,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(dict(seeds=data['seeds'],capacity=50,can_undo=bool(data.get('last_removed'))))
             elif path=='/api/result':
                 with STATE_LOCK:job=JOBS.get(query.get('job',[''])[0])
-                if not job or job['state']!='done':self.json_response({'error':'Výsledek zatím není připravený.'},409);return
+                if not job or job['state']!='done':self.json_response({'error':'The result is not ready yet.'},409);return
                 if job.get('kind')=='export':self.file(project_dir(job['project'])/'exports'/(job['id']+'.json'),'application/json; charset=utf-8')
                 else:self.file(project_dir(job['project'])/('result-'+job['id']+'.json'),'application/json; charset=utf-8')
             elif path=='/api/research':
@@ -164,15 +164,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith('/stems/'):
                 from live_backend import wav_header
                 parts=path.strip('/').split('/')
-                if len(parts)!=4:raise ValueError('Neplatná cesta stopy.')
+                if len(parts)!=4:raise ValueError('Invalid track path.')
                 _,project,role,version=parts;directory=project_dir(project)
                 if directory.exists():(directory/'.access').touch()
-                if role not in ['drums','bass','chords','lead','counter','pad','arp','fx']:raise ValueError('Neplatná stopa.')
+                if role not in ['drums','bass','chords','lead','counter','pad','arp','fx']:raise ValueError('Invalid track.')
                 digest=version.removesuffix('.wav')
                 if digest=='base':target=directory/(role+'.npy')
                 elif re.fullmatch('[a-f0-9]{64}',digest):target=directory/'live'/digest/(role+'.npy')
-                else:raise ValueError('Neplatná verze stopy.')
-                if not target.exists():self.json_response({'error':'Stopa není dostupná.'},404);return
+                else:raise ValueError('Invalid track version.')
+                if not target.exists():self.json_response({'error':'Track is not available.'},404);return
                 header,offset,size=wav_header(target)
                 self.send_response(200);self.common();self.send_header('Content-Type','audio/wav');self.send_header('Content-Length',str(len(header)+size));self.end_headers()
                 if self.command!='HEAD':
@@ -182,11 +182,11 @@ class Handler(BaseHTTPRequestHandler):
                         while chunk:=source.read(256*1024):self.wfile.write(chunk)
             elif path.startswith('/audio/'):
                 parts=path.strip('/').split('/')
-                if len(parts)!=3:raise ValueError('Neplatná cesta.')
+                if len(parts)!=3:raise ValueError('Invalid path.')
                 directory=project_dir(parts[1]);name=parts[2]
                 names={'master.wav':('audio/wav','music-forge.wav'),'master.opus':('audio/ogg','music-forge.opus'),
                        'composition.mid':('audio/midi','music-forge.mid'),'credits.txt':('text/plain; charset=utf-8','music-forge-credits.txt')}
-                if name not in names:raise ValueError('Soubor není přístupný.')
+                if name not in names:raise ValueError('File is not accessible.')
                 mime,filename=names[name]
                 if 'download' in query and (directory/'project.json').exists():
                     plan=json.loads((directory/'project.json').read_text('utf-8'))['plan']
@@ -202,34 +202,36 @@ class Handler(BaseHTTPRequestHandler):
                 self.file(directory/name,mime,filename if 'download' in query else None)
             elif path.startswith('/export/'):
                 parts=path.strip('/').split('/')
-                if len(parts)!=3:raise ValueError('Neplatná cesta exportu.')
+                if len(parts)!=3:raise ValueError('Invalid export path.')
                 directory=project_dir(parts[1]);name=parts[2]
-                if not re.fullmatch(r'[a-f0-9]{32}\.(wav|opus|mid|txt)',name):raise ValueError('Neplatný export.')
-                metadata=json.loads((directory/'exports'/(Path(name).stem+'.json')).read_text('utf-8'))
+                if not re.fullmatch(r'[a-f0-9]{32}\.(wav|opus|mid|txt)',name):raise ValueError('Invalid export.')
+                meta_path=directory/'exports'/(Path(name).stem+'.json')
+                if not meta_path.is_file():self.json_response({'error':'Export not found.'},404);return
+                metadata=json.loads(meta_path.read_text('utf-8'))
                 custom_title=query.get('title',[''])[0].strip()
                 req_ver=query.get('version',[''])[0].strip()
                 ver=int(req_ver) if req_ver.isdigit() else int(metadata.get('export_version',1))
                 self.file(directory/'exports'/name,download=export_filename(custom_title or metadata['plan']['title'],Path(name).suffix.lstrip('.'),metadata['plan']['settings']['seed'],ver))
             else:
                 relative=unquote(path.lstrip('/')) or 'index.html';root=(ROOT/'static').resolve();target=(root/relative).resolve()
-                if not target.is_relative_to(root):raise ValueError('Neplatná cesta.')
+                if not target.is_relative_to(root):raise ValueError('Invalid path.')
                 self.file(target)
         except (ValueError,KeyError) as e:self.json_response({'error':str(e)},400)
         except (ConnectionResetError,BrokenPipeError):pass
     def do_POST(self):
         global ACTIVE
-        if not self.allowed():self.json_response({'error':'Povolen je pouze místní přístup.'},403);return
+        if not self.allowed():self.json_response({'error':'Only local access is allowed.'},403);return
         try:
             if self.path.startswith('/api/export?'):
                 self.upload_export();return
             size=int(self.headers.get('Content-Length','0'))
-            if not 0<size<=2*1024**2:raise ValueError('Neplatná velikost požadavku.')
+            if not 0<size<=2*1024**2:raise ValueError('Invalid request size.')
             data=json.loads(self.rfile.read(size))
-            if not isinstance(data,dict):raise ValueError('Očekáván objekt JSON.')
+            if not isinstance(data,dict):raise ValueError('Expected a JSON object.')
             if self.path in ['/api/seeds','/api/seeds/delete','/api/seeds/undo']:
                 with STATE_LOCK:
                     if self.path=='/api/seeds':
-                        if not isinstance(data.get('settings'),dict):raise ValueError('Chybí nastavení seedu.')
+                        if not isinstance(data.get('settings'),dict):raise ValueError('Missing seed settings.')
                         SEEDS.save(data['settings'],data.get('name',''))
                     elif self.path.endswith('/delete'):SEEDS.delete(data.get('id'))
                     else:SEEDS.undo()
@@ -237,20 +239,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(dict(seeds=saved['seeds'],capacity=50,can_undo=bool(saved.get('last_removed'))));return
             if self.path=='/api/render':
                 settings=data.get('settings',{})
-                if not isinstance(settings,dict):raise ValueError('Neplatné nastavení.')
+                if not isinstance(settings,dict):raise ValueError('Invalid settings.')
                 # Validate before accepting a background job.
                 from composer import normalize_settings
                 settings=normalize_settings(settings)
                 with STATE_LOCK:
                     request_id=data.get('request_id') or uuid.uuid4().hex
-                    if not isinstance(request_id,str) or not ID.fullmatch(request_id):raise ValueError('Neplatné ID požadavku.')
+                    if not isinstance(request_id,str) or not ID.fullmatch(request_id):raise ValueError('Invalid request ID.')
                     if request_id in REQUESTS:
                         old=JOBS[REQUESTS[request_id]];self.json_response({'job':old['id'],'project':old['project']},202);return
-                    if ACTIVE:self.json_response({'error':'Právě se generuje skladba. Počkejte nebo ji zrušte.'},409);return
+                    if ACTIVE:self.json_response({'error':'A track is already being generated. Please wait or cancel it.'},409);return
                     project=data.get('project') or uuid.uuid4().hex
                     project_dir(project)
                     job_id=uuid.uuid4().hex;ACTIVE=job_id
-                    JOBS[job_id]=dict(id=job_id,state='running',kind='composition',request_id=request_id,progress=0,message='Skládám…',project=project)
+                    JOBS[job_id]=dict(id=job_id,state='running',kind='composition',request_id=request_id,progress=0,message='Composing…',project=project)
                     REQUESTS[request_id]=job_id
                     while len(REQUESTS)>100:
                         oldest=next(iter(REQUESTS));REQUESTS.pop(oldest)
@@ -263,43 +265,51 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(dict(result),202)
             elif self.path=='/api/cancel':
                 with STATE_LOCK:
-                    if ACTIVE and data.get('job') not in [None,ACTIVE]:raise ValueError('Úloha už není aktuální.')
+                    if ACTIVE and data.get('job') not in [None,ACTIVE]:raise ValueError('This job is no longer active.')
                     if ACTIVE and not JOBS[ACTIVE].get('committing'):JOBS[ACTIVE]['cancel']=True
                 self.json_response({'ok':True})
-            else:self.json_response({'error':'Neznámá akce.'},404)
-        except (ValueError,TypeError,KeyError,json.JSONDecodeError) as error:self.json_response({'error':str(error)},400)
+            else:self.json_response({'error':'Unknown action.'},404)
+        except (ValueError,TypeError,KeyError,UnicodeDecodeError,struct.error,json.JSONDecodeError) as error:self.json_response({'error':str(error)},400)
 
     def upload_export(self):
         global ACTIVE
         from live_backend import export_mix
         query=parse_qs(urlparse(self.path).query);project=query.get('project',[''])[0];directory=project_dir(project)
         jobid=query.get('request_id',[''])[0]
-        if not ID.fullmatch(jobid):raise ValueError('Neplatné ID exportu.')
+        if not ID.fullmatch(jobid):raise ValueError('Invalid export ID.')
+        base_path=directory/'project.json'
+        if not base_path.is_file():self.json_response({'error':'Project not found.'},404);return
         total=int(self.headers.get('Content-Length','0'))
-        if total<8 or total>600*48000*8+65540:raise ValueError('Neplatná velikost exportu.')
+        if total<8 or total>600*48000*8+65540:raise ValueError('Invalid export size.')
         with STATE_LOCK:
             if ACTIVE or jobid in JOBS:
-                self.close_connection=True;self.json_response({'error':'Jiná úloha už běží.'},409);return
-            ACTIVE=jobid;JOBS[jobid]=dict(id=jobid,kind='export',project=project,state='running',progress=0,message='Přijímám živý mix…',committing=True)
+                self.close_connection=True;self.json_response({'error':'Another job is already running.'},409);return
+            ACTIVE=jobid;JOBS[jobid]=dict(id=jobid,kind='export',project=project,state='running',progress=0,message='Receiving live mix…',committing=True)
         raw=directory/('export-'+jobid+'.f32')
         try:
-            length=struct.unpack('<I',self.rfile.read(4))[0]
-            if not 0<length<=65536:raise ValueError('Neplatná metadata exportu.')
-            metadata=json.loads(self.rfile.read(length));remaining=total-length-4
-            base=json.loads((directory/'project.json').read_text('utf-8'))
-            if remaining!=round(base['plan']['duration']*48000)*8:raise ValueError('Nesouhlasí délka exportu.')
+            length_bytes=self.rfile.read(4)
+            if len(length_bytes)!=4:raise ValueError('Truncated export header.')
+            length=struct.unpack('<I',length_bytes)[0]
+            if not 0<length<=65536:raise ValueError('Invalid export metadata.')
+            meta_bytes=self.rfile.read(length)
+            if len(meta_bytes)!=length:raise ValueError('Truncated export metadata.')
+            metadata=json.loads(meta_bytes)
+            if not isinstance(metadata,dict):raise ValueError('Invalid export metadata.')
+            remaining=total-length-4
+            base=json.loads(base_path.read_text('utf-8'))
+            if remaining!=round(base['plan']['duration']*48000)*8:raise ValueError('Export duration mismatch.')
             with raw.open('wb') as out:
                 while remaining:
                     chunk=self.rfile.read(min(1024*1024,remaining))
-                    if not chunk:raise ValueError('Přenos mixu byl přerušen.')
+                    if not chunk:raise ValueError('Mix upload was interrupted.')
                     out.write(chunk);remaining-=len(chunk)
             samples=np.memmap(raw,mode='r',dtype='<f4')
             valid=np.isfinite(samples).all() and float(np.max(np.abs(samples)))<=2;del samples
-            if not valid:raise ValueError('Mix obsahuje neplatné nebo přebuzené vzorky.')
+            if not valid:raise ValueError('The mix contains invalid or clipped samples.')
         except Exception:
             raw.unlink(missing_ok=True)
             with STATE_LOCK:
-                JOBS[jobid].update(state='error',message='Přenos exportu selhal.')
+                JOBS[jobid].update(state='error',message='Export upload failed.')
                 if ACTIVE==jobid:ACTIVE=None
             raise
         def work():
@@ -330,9 +340,9 @@ def main():
             with urllib.request.urlopen(f'http://127.0.0.1:{args.port}/api/health',timeout=2) as response:existing=json.load(response)
             if existing.get('ok') and existing.get('genres'):
                 if args.open:webbrowser.open(f'http://localhost:{args.port}/')
-                print('Music Forge už běží.',flush=True);return
+                print('Music Forge is already running.',flush=True);return
         except Exception:pass
-        print(f'Port {args.port} je obsazený. Pokud Music Forge již běží, otevřete http://127.0.0.1:{args.port}/. Jinak použijte --port 8878.',flush=True);raise SystemExit(1)
+        print(f'Port {args.port} is already in use. If Music Forge is already running, open http://127.0.0.1:{args.port}/. Otherwise use --port 8878.',flush=True);raise SystemExit(1)
     print(f'Music Forge Next · http://127.0.0.1:{args.port}/',flush=True)
     if args.open:webbrowser.open(f'http://localhost:{args.port}/')
     try:server.serve_forever(poll_interval=.3)

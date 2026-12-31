@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 title Music Forge Next
 if not exist ".venv\Scripts\python.exe" (
-  echo Chybi lokalni Python prostredi. Podivejte se do README.md.
+  echo Local Python environment is missing. See README.md.
   pause
   exit /b 1
 )

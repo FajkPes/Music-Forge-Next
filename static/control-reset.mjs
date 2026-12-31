@@ -1,14 +1,20 @@
+import {t} from './i18n.mjs';
 const SELECTOR='input[type="range"],input[type="number"],input[type="checkbox"],select,button[aria-pressed]';
 const writing=element=>element?.isContentEditable||element?.closest('textarea,input:not([type="range"]):not([type="number"]):not([type="checkbox"]):not([type="button"])');
 
 // Delegation also covers instrument controls recreated after loading a song.
-export function installHoverReset(root,defaultValue,onReset=()=>{}){
+export function installHoverReset(root,defaultValue,onReset=()=>{},hintText=()=>t('reset.hoverHint')){
  let hovered=null;
  const over=event=>{
   hovered=event.target.closest?.(SELECTOR)||null;
-  if(hovered&&defaultValue(hovered)!==undefined&&!hovered.dataset.resetHint){
-   hovered.title=[hovered.title,'Backspace pod kurzorem: obnovit výchozí hodnotu'].filter(Boolean).join('\n');
-   hovered.dataset.resetHint='true';
+  if(hovered&&defaultValue(hovered)!==undefined){
+   const hint=typeof hintText==='function'?hintText():hintText;
+   if(hovered.dataset.resetHintLang!==hint){
+    if(hovered.dataset.resetBaseTitle===undefined)hovered.dataset.resetBaseTitle=hovered.title||'';
+    hovered.title=[hovered.dataset.resetBaseTitle,hint].filter(Boolean).join('\n');
+    hovered.dataset.resetHint='true';
+    hovered.dataset.resetHintLang=hint;
+   }
   }
  };
  const out=event=>{if(hovered===event.target&&!hovered.contains(event.relatedTarget))hovered=null;};
